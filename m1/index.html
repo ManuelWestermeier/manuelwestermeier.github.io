@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Geschützt</title>
+<style>
+  :root{color-scheme:light dark;--bg:#fff;--fg:#111;--mut:#666;--ac:#e8453c}
+  @media (prefers-color-scheme:dark){:root{--bg:#111;--fg:#eee;--mut:#999}}
+  html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif}
+  body{display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
+  form{display:flex;flex-direction:column;gap:12px;width:100%;max-width:320px}
+  input,button{font:inherit;padding:12px;border-radius:8px;border:1px solid var(--mut);background:transparent;color:inherit}
+  button{background:var(--ac);border-color:var(--ac);color:#fff;cursor:pointer}
+  #err{color:var(--ac);min-height:1.2em;margin:0}
+  iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:#fff}
+</style>
+</head>
+<body>
+<form id="f" autocomplete="off">
+  <input id="pw" type="password" placeholder="Passwort" autofocus required>
+  <button>Öffnen</button>
+  <p id="err" role="alert"></p>
+</form>
+<script>
+// Format: OpenSSL "Salted__" + 8 Byte Salt + AES-256-CBC, PBKDF2-HMAC-SHA256, 600000 Iterationen.
+// Lokal entschlüsseln:
+// openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in rechnung.enc -out rechnung.pdf
+const ITER = 600000;
+async function decrypt(buf, pw){
+  const d = new Uint8Array(buf);
+  if (new TextDecoder().decode(d.slice(0,8)) !== 'Salted__') throw 0;
+  const salt = d.slice(8,16), ct = d.slice(16);
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:ITER,hash:'SHA-256'}, base, 384));
+  const key = await crypto.subtle.importKey('raw', bits.slice(0,32), 'AES-CBC', false, ['decrypt']);
+  const pt = await crypto.subtle.decrypt({name:'AES-CBC', iv:bits.slice(32,48)}, key, ct);
+  if (new TextDecoder().decode(new Uint8Array(pt).slice(0,4)) !== '%PDF') throw 0;
+  return pt;
+}
+document.getElementById('f').addEventListener('submit', async e=>{
+  e.preventDefault();
+  const err = document.getElementById('err'); err.textContent = '';
+  try{
+    const r = await fetch('rechnung.enc', {cache:'no-store'});
+    if(!r.ok) throw 1;
+    const pt = await decrypt(await r.arrayBuffer(), document.getElementById('pw').value);
+    const fr = document.createElement('iframe');
+    fr.src = URL.createObjectURL(new Blob([pt], {type:'application/pdf'}));
+    document.body.replaceChildren(fr);
+  }catch(_){ err.textContent = 'Falsches Passwort.'; }
+});
+</script>
+</body>
+</html>
