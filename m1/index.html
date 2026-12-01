@@ -39,7 +39,8 @@ async function decrypt(buf, pw, magic){
   const bits = new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:ITER,hash:'SHA-256'}, base, 384));
   const key = await crypto.subtle.importKey('raw', bits.slice(0,32), 'AES-CBC', false, ['decrypt']);
   const pt = await crypto.subtle.decrypt({name:'AES-CBC', iv:bits.slice(32,48)}, key, ct);
-  if (new TextDecoder().decode(new Uint8Array(pt).slice(0,magic.length)) !== magic) throw 0;
+  const h = new Uint8Array(pt).slice(0,magic.length);
+  if (!magic.every((b,i)=>h[i]===b)) throw 0;
   return pt;
 }
 const get = async n => { const r = await fetch(n, {cache:'no-store'}); if(!r.ok) throw 1; return r.arrayBuffer(); };
@@ -48,8 +49,8 @@ document.getElementById('f').addEventListener('submit', async e=>{
   const err = document.getElementById('err'); err.textContent = '';
   try{
     const pw = document.getElementById('pw').value;
-    const pdf = await decrypt(await get('rechnung.enc'), pw, '%PDF');
-    const png = await decrypt(await get('rechnung-bild.enc'), pw, '\x89PNG');
+    const pdf = await decrypt(await get('rechnung.enc'), pw, [0x25,0x50,0x44,0x46]);
+    const png = await decrypt(await get('rechnung-bild.enc'), pw, [0x89,0x50,0x4e,0x47]);
     const v = document.createElement('div'); v.id = 'v';
     const img = new Image(); img.alt = 'Rechnung';
     img.src = URL.createObjectURL(new Blob([png], {type:'image/png'}));
