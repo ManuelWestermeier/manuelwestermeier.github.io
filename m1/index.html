@@ -14,7 +14,10 @@
   input,button{font:inherit;padding:12px;border-radius:8px;border:1px solid var(--mut);background:transparent;color:inherit}
   button{background:var(--ac);border-color:var(--ac);color:#fff;cursor:pointer}
   #err{color:var(--ac);min-height:1.2em;margin:0}
-  iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:#fff}
+  #v{display:flex;flex-direction:column;align-items:center;gap:12px;width:100%;max-width:900px}
+  #v img{width:100%;height:auto;background:#fff;box-shadow:0 2px 12px #0004}
+  #v a{padding:12px 20px;border-radius:8px;background:var(--ac);color:#fff;text-decoration:none}
+  body.open{align-items:flex-start;overflow:auto}
 </style>
 </head>
 <body>
@@ -28,7 +31,7 @@
 // Lokal entschlüsseln:
 // openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in rechnung.enc -out rechnung.pdf
 const ITER = 600000;
-async function decrypt(buf, pw){
+async function decrypt(buf, pw, magic){
   const d = new Uint8Array(buf);
   if (new TextDecoder().decode(d.slice(0,8)) !== 'Salted__') throw 0;
   const salt = d.slice(8,16), ct = d.slice(16);
@@ -36,19 +39,25 @@ async function decrypt(buf, pw){
   const bits = new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:ITER,hash:'SHA-256'}, base, 384));
   const key = await crypto.subtle.importKey('raw', bits.slice(0,32), 'AES-CBC', false, ['decrypt']);
   const pt = await crypto.subtle.decrypt({name:'AES-CBC', iv:bits.slice(32,48)}, key, ct);
-  if (new TextDecoder().decode(new Uint8Array(pt).slice(0,4)) !== '%PDF') throw 0;
+  if (new TextDecoder().decode(new Uint8Array(pt).slice(0,magic.length)) !== magic) throw 0;
   return pt;
 }
+const get = async n => { const r = await fetch(n, {cache:'no-store'}); if(!r.ok) throw 1; return r.arrayBuffer(); };
 document.getElementById('f').addEventListener('submit', async e=>{
   e.preventDefault();
   const err = document.getElementById('err'); err.textContent = '';
   try{
-    const r = await fetch('rechnung.enc', {cache:'no-store'});
-    if(!r.ok) throw 1;
-    const pt = await decrypt(await r.arrayBuffer(), document.getElementById('pw').value);
-    const fr = document.createElement('iframe');
-    fr.src = URL.createObjectURL(new Blob([pt], {type:'application/pdf'}));
-    document.body.replaceChildren(fr);
+    const pw = document.getElementById('pw').value;
+    const pdf = await decrypt(await get('rechnung.enc'), pw, '%PDF');
+    const png = await decrypt(await get('rechnung-bild.enc'), pw, '\x89PNG');
+    const v = document.createElement('div'); v.id = 'v';
+    const img = new Image(); img.alt = 'Rechnung';
+    img.src = URL.createObjectURL(new Blob([png], {type:'image/png'}));
+    const a = document.createElement('a'); a.textContent = 'PDF herunterladen';
+    a.href = URL.createObjectURL(new Blob([pdf], {type:'application/pdf'})); a.download = 'Rechnung_3042.pdf';
+    v.append(a, img);
+    document.body.className = 'open';
+    document.body.replaceChildren(v);
   }catch(_){ err.textContent = 'Falsches Passwort.'; }
 });
 </script>
